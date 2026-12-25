@@ -6,6 +6,8 @@ own sets. The older env policies still work and go down as the env would.
 
     python -m rummy_v2.arena --policies expert,structured,structured,structured,structured,structured --n-games 3000
 
+A trained self-play network is named by its file: `net:runs/selfplay1/actor.pt`.
+
 Seats rotate every game. Games are split over CPU cores.
 """
 
@@ -21,15 +23,17 @@ from types import SimpleNamespace
 from typing import Union
 
 from rummy_v2.actions import Action, find_any_go_down
-from rummy_v2.engine import apply_action
 from rummy_v2.env import _decode_action
 from rummy_v2.eval import POLICIES
-from rummy_v2.expert import Weights, expert_action, to_act, view
+from rummy_v2.expert import Weights, expert_action, view
+from rummy_v2.fast.table import Table
 from rummy_v2.state import NUM_PLAYERS, GameState, Phase, initial_state
 
-# A seat is played by a named env policy, or by the expert with given weights.
+# A seat is played by a named env policy, a network file ("net:PATH"), or the
+# expert with given weights.
 Player = Union[str, Weights]
 MAX_ACTIONS = 5000
+NET = "net:"
 NAMES = ["expert", "progress", "greedy", "structured"]
 
 
@@ -84,13 +88,17 @@ def play_game(players: list[Player], seed: int, rotation: int) -> GameState | No
     """One round, or None if it does not finish. Player i sits at seat
     (i + rotation) % 6; seat 0 always starts."""
     deal_rng, policy_rng = random.Random(seed), random.Random(f"policy-{seed}")
-    state = initial_state(deal_rng)
+    table = Table(deal_rng, initial_state(deal_rng))
     for _ in range(MAX_ACTIONS):
-        if state.phase is Phase.ROUND_OVER:
-            return state
-        player = players[(to_act(state) - rotation) % NUM_PLAYERS]
-        action = choose(player, state, policy_rng)
-        state = apply_action(state, action, deal_rng)
+        if table.over:
+            return table.state
+        player = players[(table.seat - rotation) % NUM_PLAYERS]
+        if isinstance(player, str) and player.startswith(NET):
+            from rummy_v2.fast.agent import cached_actor, net_move  # needs torch
+
+            net_move(cached_actor(player.removeprefix(NET)), table)
+        else:
+            table.apply(choose(player, table.state, policy_rng))
     return None
 
 
@@ -138,18 +146,18 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
     names = args.policies.split(",")
-    if bad := set(names) - set(NAMES):
-        ap.error(f"unknown policies {sorted(bad)}; choose from {NAMES}")
+    if bad := {n for n in names if n not in NAMES and not n.startswith(NET)}:
+        ap.error(f"unknown policies {sorted(bad)}; choose from {NAMES} or net:PATH")
     if len(names) != NUM_PLAYERS:
         ap.error(f"need {NUM_PLAYERS} policies")
     players: list[Player] = [Weights() if n == "expert" else n for n in names]
     with ProcessPoolExecutor() as pool:
         res = play_many(players, args.n_games, args.seed, pool)
     print(f"{len(res.scores)} games finished, {res.unfinished} did not")
-    print(f"{'policy':<12}{'avg score':>10}{'went out':>10}{'6-round match wins':>20}")
+    print(f"{'policy':<30}{'avg score':>10}{'went out':>10}{'6-round match wins':>20}")
     for i, name in enumerate(names):
         print(
-            f"{name:<12}{res.mean_score(i):>10.1f}{res.win_rate(i):>10.1%}"
+            f"{name[-28:]:<30}{res.mean_score(i):>10.1f}{res.win_rate(i):>10.1%}"
             f"{res.match_win_rate(i):>20.1%}"
         )
 

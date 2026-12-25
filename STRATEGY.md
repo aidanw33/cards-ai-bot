@@ -62,16 +62,54 @@ A few games in 10,000 never finish and are left out of the averages.
   who goes down at once gains 1.2. Left out because it can be exploited. It may
   still be worth a try against people who always go down immediately.
 
+## What the self-play network does differently
+
+`rummy_v2/models/selfplay_v1.pt` learned by playing itself, without seeing the
+rules above, and beats them by about 4 points a round. These are its habits
+over 4,000 games against copies of itself, next to what the rules would have
+done in the same spots. They describe how it plays; we have not measured what
+each habit is worth on its own.
+
+- **It always takes a discard that matches a pair.** The rules do so 80-85% of
+  the time.
+- **It saves its buys.** While nobody is down it almost never buys a card that
+  matches nothing (1%; rules 21%), and buys a match for a single card 40% of
+  the time (rules 69%).
+- **With two wilds in hand it nearly stops buying** (about 9% of the time even
+  for a card that matches). It is already close to going down.
+- **It sometimes waits to go down.** If someone is already down, it goes down at
+  once. If nobody is, it waits about a quarter of the time: rarely with no wilds
+  (3%), about half the time with two.
+- **It throws red 2s early.** Only four exist, so they rarely become a set. The
+  rules keep them because they are cheap.
+- **Before going down it often throws ranks that are already on the table**
+  (70% of the time it could; rules 24%). This goes against rule 4.
+
+| Table | Network's average | Others' average |
+| --- | --- | --- |
+| Network vs 5 experts | 21.9 | 25.9 |
+| Network vs 5 `structured` | 15.8 | 27.0 |
+| Network vs 5 `greedy` | 15.4 | 42.4 |
+| Network vs 5 `progress` | 16.5 | 48.1 |
+| 3 networks vs 3 experts | 23.5 | 27.5 |
+
+Against five experts it has the lowest total over six rounds 26% of the time (an
+even share is 17%). To look for weaknesses we trained a second network for 33
+minutes with the single goal of beating five frozen copies of it. That gained
+about 1 point a round (26.0 against 26.9), so no large hole turned up, though
+longer training could find one.
+
 ## Limits
 
-This is a strong set of rules, not a proven optimum. It only looks one card
-ahead, and it was only tested against other bots, not people. A second tuning
-pass found nothing better, so more progress probably needs new ideas or a
-learned model rather than better numbers.
+Neither player is a proven optimum. The expert only looks one card
+ahead, and both were only tested against other bots, not people. A second tuning
+pass of the expert's numbers found nothing better.
 
 ## Reproduce
 
 ```bash
 python -m rummy_v2.arena --policies expert,structured,structured,structured,structured,structured --n-games 10000 --seed 60000000
+python -m rummy_v2.arena --policies net:rummy_v2/models/selfplay_v1.pt,expert,expert,expert,expert,expert --n-games 12000 --seed 100000000
 python -m rummy_v2.tune --generations 10
+python -m rummy_v2.fast.selfplay --run my_run --hours 1.6
 ```

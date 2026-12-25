@@ -49,3 +49,7 @@ gui/PNG-cards-1.3/
 # OS
 .DS_Store
 Thumbs.db
+# Self-play runs and compiled simulator
+runs/*/actor*.pt
+runs/*/state.pt
+rummy_v2/fast/build/

@@ -20,12 +20,14 @@ Goal: train an AI agent to play **Speed Rummy**, a 6-player rummy variant the us
 | `random_play.py` | Progress-biased random policy + game runner; used by smoke tests and as a future RL baseline |
 | `env.py` | PettingZoo-AEC-style multi-agent env. 244-dim obs, 186-dim action space (no GoDown — auto-applied), per-state action mask, dense rewards. See `ENV_DESIGN.md` for rationale |
 | `eval.py` | Eval harness: pits policies against each other in 6-seat games with rotated seats. Built-in baselines: `uniform`, `progress`, `greedy` |
-| `expert.py` | Hand-written expert, the strongest player so far. Chooses its own go-down sets. Rules explained in `STRATEGY.md` |
+| `expert.py` | Hand-written expert. Chooses its own go-down sets. Rules explained in `STRATEGY.md` |
 | `arena.py` | Engine-level match runner (multi-core) for the expert and the `eval.py` baselines: `python -m rummy_v2.arena` |
 | `tune.py` | Cross-entropy tuning of the expert's `Weights` |
+| `fast/` | Self-play stack: `sim.cpp`/`sim.py` (batched C++ simulator, compiled on first use, checked against `engine.py` in `test_fast_sim.py`), `net.py` (rank-equivariant actor + privileged critic), `selfplay.py` (PPO trainer), `table.py`/`agent.py` (play a trained actor on the Python engine) |
+| `models/selfplay_v1.pt` | Strongest player so far. In the arena: `net:rummy_v2/models/selfplay_v1.pt` |
 | `policy.py` | `PolicyNet` (MLP with masked-logit policy head + value head) and `make_neural_policy()` adapter into the eval harness |
 | `train.py` | PPO trainer with BC warm-start, action mask, vs-fixed-opponent or self-play, GAE, eval-during-training, checkpointing to `runs/<name>/` |
-| `tests/` | pytest suites; **293 tests** currently |
+| `tests/` | pytest suites; **304 tests** currently |
 
 ## Design rules
 
@@ -57,10 +59,21 @@ Lessons learned:
 
 `expert` averages ~17.8 points vs ~26.5 for five `structured` bots. The two biggest levers were buying aggressively before going down (~13 points/round) and choosing which sets to lay (~3.6). The env's auto-go-down hides the second one from RL agents, so any future network should get that choice. Measure new players with `arena.py`, not only against `progress`.
 
+## Self-play network (2026-12-25)
+
+`selfplay_v1` (about 94 min on 4 CPU cores, no warm start) averages 21.9 points vs 25.9 for five experts. A 33-minute exploiter (`--opponent`) gained only ~1 point/round against it. What made pure self-play work where earlier runs collapsed, as a bundle (not tested separately):
+- ~10k training decisions/s from the C++ simulator instead of ~1k.
+- One reward, at the end: opponents' mean points minus own. No shaping.
+- A network that shares weights across ranks, and a critic that sees all hands.
+- The agent picks its own go-down sets and sees pickup and discard history.
+
+Gotcha: the deck draw can happen inside another player's `PassBuy`, so anything driving a network on `engine.py` must lay off before asking for a move (`agent.net_move` does).
+
 ## Pending work (next sessions)
 
-- Beat the 16.7% baseline meaningfully. Options: longer PPO training (current runs are ~5 min on CPU); KL regularization toward the BC policy; staged training (BC → vs-progress → vs-greedy → self-play); reward shaping de-emphasizing going-down/lay-off bonuses in favor of the +10 win signal.
-- Self-play with opponent pool of past-self snapshots (currently `--opponent self` works but is unstable from cold; should be tried *after* BC + vs-progress stabilizes a strong base policy).
+- Longer or wider self-play runs; progress was slowing but not clearly finished.
+- Look-ahead search with the network as the playout policy.
+- `env.py`, `policy.py` and `train.py` are superseded by `fast/`.
 
 ## Why this rewrite exists
 
