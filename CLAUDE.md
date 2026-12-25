@@ -1,6 +1,6 @@
 # Claude orientation — cards-ai-bot
 
-Goal: train an AI agent to play **Speed Rummy**, a 6-player rummy variant the user's family plays. The game is six rounds with different go-down goals (`RULES.md` §4) and the objective is the lowest total after round 6. The engine plays all six rounds; the trained bots and the fast simulator still cover **round 1 only**.
+Goal: train an AI agent to play **Speed Rummy**, a 6-player rummy variant the user's family plays. The game is six rounds with different go-down goals (`RULES.md` §4) and the objective is the lowest total after round 6. The engine plays all six rounds; `fast/`, `expert.py` and `models/selfplay_v1.pt` cover **round 1 only**; `rounds/` covers the whole match.
 
 ## Layout
 
@@ -26,10 +26,11 @@ Goal: train an AI agent to play **Speed Rummy**, a 6-player rummy variant the us
 | `arena.py` | Engine-level match runner (multi-core) for the expert and the `eval.py` baselines: `python -m rummy_v2.arena` |
 | `tune.py` | Cross-entropy tuning of the expert's `Weights` |
 | `fast/` | Self-play stack: `sim.cpp`/`sim.py` (batched C++ simulator, compiled on first use, checked against `engine.py` in `test_fast_sim.py`), `net.py` (rank-equivariant actor + privileged critic), `selfplay.py` (PPO trainer), `table.py`/`agent.py` (play a trained actor on the Python engine) |
+| `rounds/` | Self-play for the **full six-round match**: suit-aware simulator, network (`net.py`), trainer (`train.py`, rewards the change in win chance after each round) and `agent.py` to compare players. `test_rounds_sim.py` checks the simulator against `engine.py` |
 | `models/selfplay_v1.pt` | Strongest player so far. In the arena: `net:rummy_v2/models/selfplay_v1.pt` |
 | `policy.py` | `PolicyNet` (MLP with masked-logit policy head + value head) and `make_neural_policy()` adapter into the eval harness |
 | `train.py` | PPO trainer with BC warm-start, action mask, vs-fixed-opponent or self-play, GAE, eval-during-training, checkpointing to `runs/<name>/` |
-| `tests/` | pytest suites; **304 tests** currently |
+| `tests/` | pytest suites; **354 tests** currently |
 
 ## Design rules
 
