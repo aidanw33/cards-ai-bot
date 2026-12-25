@@ -52,4 +52,4 @@ Thumbs.db
 # Self-play runs and compiled simulator
 runs/*/actor*.pt
 runs/*/state.pt
-rummy_v2/fast/build/
+rummy_v2/*/build/

@@ -22,34 +22,39 @@ from rummy_v2.fast.layout import (
 from rummy_v2.state import NUM_PLAYERS
 
 _SOURCE = Path(__file__).with_name("sim.cpp")
-_BUILD_DIR = Path(__file__).with_name("build")
 _lib: ctypes.CDLL | None = None
 
 
-def _load() -> ctypes.CDLL:
-    global _lib
-    if _lib is not None:
-        return _lib
-    tag = hashlib.sha256(_SOURCE.read_bytes()).hexdigest()[:12]
-    target = _BUILD_DIR / f"sim-{tag}.so"
+def compile_library(source: Path) -> ctypes.CDLL:
+    """Compile `source` into build/ next to it, unless it is already there."""
+    build = source.with_name("build")
+    tag = hashlib.sha256(source.read_bytes()).hexdigest()[:12]
+    target = build / f"{source.stem}-{tag}.so"
     if not target.exists():
-        _BUILD_DIR.mkdir(exist_ok=True)
-        fd, tmp = tempfile.mkstemp(suffix=".so", dir=_BUILD_DIR)
+        build.mkdir(exist_ok=True)
+        fd, tmp = tempfile.mkstemp(suffix=".so", dir=build)
         os.close(fd)
         compiler = os.environ.get("CXX", "c++")
         base = [compiler, "-O3", "-std=c++17", "-shared", "-fPIC"]
         # Apple's compiler has no OpenMP; it only speeds up `observe`.
         for flags in (["-fopenmp"], []):
             done = subprocess.run(
-                [*base, *flags, str(_SOURCE), "-o", tmp], capture_output=True, text=True
+                [*base, *flags, str(source), "-o", tmp], capture_output=True, text=True
             )
             if done.returncode == 0:
                 break
         else:
             os.unlink(tmp)
-            raise RuntimeError(f"could not compile {_SOURCE}:\n{done.stderr}")
+            raise RuntimeError(f"could not compile {source}:\n{done.stderr}")
         os.replace(tmp, target)
-    lib = ctypes.CDLL(str(target))
+    return ctypes.CDLL(str(target))
+
+
+def _load() -> ctypes.CDLL:
+    global _lib
+    if _lib is not None:
+        return _lib
+    lib = compile_library(_SOURCE)
     lib.sim_new.restype = ctypes.c_void_p
     lib.sim_new.argtypes = [
         ctypes.c_int, ctypes.c_uint64, ctypes.c_int, ctypes.c_int, ctypes.c_int,
