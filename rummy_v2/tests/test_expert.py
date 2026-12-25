@@ -102,7 +102,7 @@ def test_goes_down_with_the_sets_that_leave_least_behind() -> None:
     state = table("3S 3H JK QS QH QD KS KH KC 4H 9C 6D", Phase.POST_DRAW)
     action = decide(state)
     assert isinstance(action, GoDown)
-    ranks = {c.rank for c in action.set1 + action.set2}
+    ranks = {c.rank for m in action.melds for c in m}
     assert ranks == {Rank.QUEEN, Rank.KING}
 
 

@@ -112,7 +112,7 @@ class Table:
         elif isinstance(action, LayOff):
             self._forget(seat, action.card)
         elif isinstance(action, GoDown):
-            for c in action.set1 + action.set2:
+            for c in (c for meld in action.melds for c in meld):
                 self._forget(seat, c)
         self.pending = None
         self.state = after
@@ -174,7 +174,7 @@ class Table:
             )
             for meld in (self.pending, act - ACT_MELD)
         ]
-        return GoDown(set1=sets[0], set2=sets[1])  # type: ignore[arg-type]
+        return GoDown(melds=tuple(sets))
 
     @staticmethod
     def _pull(hand: list[Card], bucket: int) -> Card:

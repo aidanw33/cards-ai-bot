@@ -1,6 +1,6 @@
-# Rules — Speed Rummy (Round 1)
+# Rules — Speed Rummy
 
-This document specifies the rules for Round 1 of the family card game the bot is being trained to play. It is the source of truth — the implementation in `rummy/` must conform to this document, not the other way around. Future rounds (with different meld goals) are out of scope for now.
+This document specifies the family card game the bot plays: six rounds, each with its own goal for going down. It is the source of truth: the implementation in `rummy_v2/` must conform to this document, not the other way around. Sections 1-9 apply to every round; where an example says "2 sets", read the goal of the round being played.
 
 ## 1. Equipment
 
@@ -23,11 +23,31 @@ This document specifies the rules for Round 1 of the family card game the bot is
 - Play proceeds clockwise (or in fixed seat order). Player to the dealer's left goes first.
 - **First turn note**: the flipped starter card is treated as if it had just been discarded. The first player may take it as their normal draw; if they decline, the buy cascade (§8) offers it to the remaining players before the first player completes their turn.
 
-## 4. Round 1 Goal
+## 4. Goals by Round
 
-- **Go down** with exactly **2 sets of 3** (six cards from your hand laid face-up in front of you).
+To **go down**, lay exactly the round's melds face-up in front of you, all at once:
+
+| Round | Goal | Cards |
+|-------|------|-------|
+| 1 | 2 sets | 6 |
+| 2 | 1 set + 1 run | 7 |
+| 3 | 2 runs | 8 |
+| 4 | 2 sets + 1 run | 10 |
+| 5 | 1 set + 2 runs | 11 |
+| 6 | 3 runs | 12 |
+
 - A **set** = 3 cards of the same rank, suit irrelevant. Wilds count toward the rank, max 2 per set.
-- You may not go down with more than 2 sets in a single action; the third set must be played as lay-offs after going down.
+- A **run** = 4 cards of the same suit in sequence. Wilds may fill any position, max 2 per run.
+- You may not go down with extra melds or longer runs; extra cards are played as lay-offs after going down (the same turn is fine).
+
+### Assumptions to confirm
+
+Nobody has confirmed these yet. All but the last are settings on `RoundRules` in `rummy_v2/state.py`.
+
+- Every round deals 11 cards and allows 3 buys.
+- An ace can be low (A-2-3-4) or high (J-Q-K-A), but a run cannot wrap around.
+- The final discard in §5 is required in every round. In round 6 the goal takes 12 cards, so going down needs a 13th card, which means at least one buy.
+- A wild in a run on the table stays there; it cannot be swapped for the real card.
 
 ## 5. Turn Structure
 
@@ -35,7 +55,7 @@ A turn proceeds in this fixed order:
 
 1. **Buy phase** (from previous discard) — see §8. Resolves before the active player draws.
 2. **Draw**: take the top card of the discard pile (visible) **or** the top card of the draw pile (hidden).
-3. **Optionally go down**: if your hand contains 2 valid sets, you may lay them face-up in front of you. Going down is **optional** — you may choose not to even when able.
+3. **Optionally go down**: if your hand contains the round's melds, you may lay them face-up in front of you. Going down is **optional** — you may choose not to even when able.
 4. **Optionally lay off** (only if already down, including the same turn you went down) — see §6.
 5. **Discard**: place exactly one card on top of the discard pile. This ends your turn.
    - You **must** discard every turn, including the turn you go out. The final card is always discarded — even if it could have been laid off, you simply discard it instead (functionally equivalent for going out).
@@ -43,9 +63,9 @@ A turn proceeds in this fixed order:
 ## 6. Laying Off
 
 - Only available **after you have gone down** (you may lay off on the same turn you went down).
-- A lay-off is placing one or more cards from your hand onto **any** down pile (your own or another player's) where the rank matches.
+- A lay-off is placing one or more cards from your hand onto **any** down pile (your own or another player's) that accepts them: a set takes cards of its rank, and a run takes the next card of its suit at either end.
 - Cards are added one at a time; lay-offs do not need to come in triplets.
-- Wilds may be laid off as long as the destination pile does not already contain 2 wilds. (Wild lay-off behavior matters more in later rounds with runs; in Round 1 it is uncommon but legal.)
+- Wilds may be laid off as long as the destination pile does not already contain 2 wilds. A wild laid off on a run stands for the next position at the end you choose.
 - **You cannot lay off your final card.** Per §7, every turn ends with a discard, so you must keep at least one card in hand when laying off. (A lay-off action is only legal when your hand has 2 or more cards.) The path to going out is: lay off down to one card, then discard it.
 
 ## 7. Going Out
@@ -92,9 +112,8 @@ When a player goes out, every other player tallies the point value of cards rema
 
 - Cards already in down piles (your own or others') are worth 0.
 - Each player adds their hand total to their cumulative score. The player who went out scores 0 for the round.
-- **Lowest cumulative score wins** at the end of the game (game-end condition is out of scope for Round 1 modeling).
+- **Lowest cumulative score after round 6 wins the game.**
 
 ## 11. Notes
 
-- **Dealer rotation across rounds**: The starting player rotates each round. Out of scope for Round 1 modeling.
-- **Future rounds**: Later rounds introduce runs (sequential same-suit cards) and different meld goals. Wild card behavior on lay-offs becomes more visible in those rounds. Not in scope yet.
+- **Dealer rotation**: the starting player moves one seat each round.

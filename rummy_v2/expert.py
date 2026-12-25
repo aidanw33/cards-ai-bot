@@ -221,7 +221,7 @@ class _Brain:
             return None
         r1, w1, r2, w2 = best[1]
         pool = list(self.v.hand)
-        return GoDown(set1=_pull_set(pool, r1, w1), set2=_pull_set(pool, r2, w2))
+        return GoDown(melds=(_pull_set(pool, r1, w1), _pull_set(pool, r2, w2)))
 
     def _discard(self) -> Discard:
         bucket = self._best_discard(self.hand)[1]

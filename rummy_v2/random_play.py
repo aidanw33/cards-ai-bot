@@ -23,13 +23,12 @@ from rummy_v2.actions import (
     DrawDeck,
     DrawDiscard,
     LayOff,
-    Phase,
     find_any_go_down,
     legal_actions,
 )
 from rummy_v2.cards import Rank
 from rummy_v2.engine import apply_action
-from rummy_v2.state import GameState, initial_state
+from rummy_v2.state import GameState, Phase, initial_state
 
 
 def _down_pile_ranks(state: GameState) -> set[Rank]:

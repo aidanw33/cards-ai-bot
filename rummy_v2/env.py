@@ -733,9 +733,7 @@ class SpeedRummyEnv:
         # Bonus = 0.05 × total point value of the 6 melded cards. Aligned
         # with the score reduction (those cards no longer count toward
         # terminal hand_score).
-        meld_value = sum(c.point_value for c in godown.set1) + sum(
-            c.point_value for c in godown.set2
-        )
+        meld_value = sum(c.point_value for m in godown.melds for c in m)
         self.rewards[_agent_id(actor_idx)] += REWARD_GOING_DOWN + (
             REWARD_GOING_DOWN_PER_POINT * float(meld_value)
         )

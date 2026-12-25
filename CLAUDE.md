@@ -1,6 +1,6 @@
 # Claude orientation — cards-ai-bot
 
-Goal: train an AI agent to play **Speed Rummy**, a 6-player rummy variant the user's family plays. Round 1 only is in scope (2 sets of 3); later rounds with runs are deferred.
+Goal: train an AI agent to play **Speed Rummy**, a 6-player rummy variant the user's family plays. The game is six rounds with different go-down goals (`RULES.md` §4) and the objective is the lowest total after round 6. The engine plays all six rounds; the trained bots and the fast simulator still cover **round 1 only**.
 
 ## Layout
 
@@ -13,8 +13,10 @@ Goal: train an AI agent to play **Speed Rummy**, a 6-player rummy variant the us
 | Module | Purpose |
 | --- | --- |
 | `cards.py` | `Card`, `Rank`, `Suit`, wild detection, point values, `build_deck()` (108 cards) |
-| `state.py` | Frozen `GameState` / `PlayerState` / `DownPile`, `Phase` enum, `initial_state()` |
-| `actions.py` | Action variants (`DrawDeck`, `DrawDiscard`, `Buy`, `PassBuy`, `GoDown`, `LayOff`, `Discard`), `is_legal`, `legal_actions`, `find_any_go_down` |
+| `state.py` | `RoundRules` / `ROUNDS` (goals and house rules per round); frozen `GameState` / `PlayerState` / `DownPile`, `Phase` enum, `initial_state()` |
+| `actions.py` | Action variants (`DrawDeck`, `DrawDiscard`, `Buy`, `PassBuy`, `GoDown`, `LayOff`, `Discard`), `is_legal`, `legal_actions`, `go_down_options` (any round), `find_any_go_down` (round 1) |
+| `match.py` | Full six-round games: running totals, dealer rotation, winner |
+| `planner.py` | Simple rule-based player that works in every round; a yardstick, not a strong bot |
 | `engine.py` | `apply_action(state, action, rng) -> GameState` — the single transition function |
 | `cli.py` | Hot-seat terminal play: `python -m rummy_v2.cli [--seed N]` |
 | `random_play.py` | Progress-biased random policy + game runner; used by smoke tests and as a future RL baseline |
