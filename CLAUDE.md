@@ -20,9 +20,12 @@ Goal: train an AI agent to play **Speed Rummy**, a 6-player rummy variant the us
 | `random_play.py` | Progress-biased random policy + game runner; used by smoke tests and as a future RL baseline |
 | `env.py` | PettingZoo-AEC-style multi-agent env. 244-dim obs, 186-dim action space (no GoDown — auto-applied), per-state action mask, dense rewards. See `ENV_DESIGN.md` for rationale |
 | `eval.py` | Eval harness: pits policies against each other in 6-seat games with rotated seats. Built-in baselines: `uniform`, `progress`, `greedy` |
+| `expert.py` | Hand-written expert, the strongest player so far. Chooses its own go-down sets. Rules explained in `STRATEGY.md` |
+| `arena.py` | Engine-level match runner (multi-core) for the expert and the `eval.py` baselines: `python -m rummy_v2.arena` |
+| `tune.py` | Cross-entropy tuning of the expert's `Weights` |
 | `policy.py` | `PolicyNet` (MLP with masked-logit policy head + value head) and `make_neural_policy()` adapter into the eval harness |
 | `train.py` | PPO trainer with BC warm-start, action mask, vs-fixed-opponent or self-play, GAE, eval-during-training, checkpointing to `runs/<name>/` |
-| `tests/` | pytest suites; **269 tests** currently |
+| `tests/` | pytest suites; **293 tests** currently |
 
 ## Design rules
 
@@ -49,6 +52,10 @@ Lessons learned:
 - **BC warm-start is a strong floor** — 3 epochs of supervised cross-entropy on `progress` traces gets the policy to ~16% win rate immediately.
 - **PPO can destabilize BC** if LR is too high. lr=1e-4 (vs default 3e-4) keeps BC roughly intact while letting PPO refine.
 - **Episode-length truncation** in the rollout (apply natural loser penalty after 800 env steps) is essential; without it, stuck self-play episodes never produce terminal transitions and PPO sees no win signal.
+
+## Hand-written expert (2026-12-25)
+
+`expert` averages ~17.8 points vs ~26.5 for five `structured` bots. The two biggest levers were buying aggressively before going down (~13 points/round) and choosing which sets to lay (~3.6). The env's auto-go-down hides the second one from RL agents, so any future network should get that choice. Measure new players with `arena.py`, not only against `progress`.
 
 ## Pending work (next sessions)
 
