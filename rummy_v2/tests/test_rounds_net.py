@@ -14,6 +14,7 @@ from rummy_v2.rounds.agent import net_move, play
 from rummy_v2.rounds.layout import (
     ACT_DISCARD,
     ACT_RUN,
+    ACT_SET,
     CARD_FEATURES,
     CARD_PART,
     EXTRA_SIZE,
@@ -21,9 +22,10 @@ from rummy_v2.rounds.layout import (
     NUM_CARDS,
     OBS_SIZE,
 )
-from rummy_v2.rounds.net import Actor, Critic, Outlook, save_actor
+from rummy_v2.rounds.net import Actor, Critic, Outlook, run_progress, save_actor
 from rummy_v2.rounds.table import RoundTable
 from rummy_v2.rounds.train import OutlookTrainer
+from rummy_v2.rounds.warmstart import record_round
 
 
 def _random_actor() -> Actor:
@@ -116,3 +118,31 @@ def test_net_makes_waiting_lay_offs_first() -> None:
             if not table.over and table.seat == 0:
                 assert table.next_lay_off() is None
     assert waiting
+
+
+def test_warm_start_labels_are_legal_and_reach_a_go_down() -> None:
+    laid = 0
+    for r in (1, 3):
+        got = record_round(seed=r, round_index=r, slip=0.05)
+        assert got is not None
+        assert got["mask"][np.arange(len(got["act"])), got["act"]].all()
+        laid += int((got["act"] >= ACT_SET).sum())
+    assert laid
+
+
+def test_run_progress_counts_the_best_run_through_a_card() -> None:
+    held = torch.zeros(1, 4, 13)
+    held[0, 0, [3, 4, 6]] = 1  # five, six, eight of spades
+    held[0, 1, [0, 1, 12]] = 1  # two, three, ace of hearts
+    best = run_progress(held)[0]
+    assert best[0].tolist() == [1, 2, 2, 3, 3, 3, 3, 2, 1, 1, 0, 0, 0]
+    assert best[1, 12] == 3 and best[1, 2] == 3 and best[1, 5] == 0 and best[2].sum() == 0
+
+
+def test_draw_choice_depends_on_the_card_on_offer() -> None:
+    actor = _random_actor()
+    obs = torch.zeros(2, OBS_SIZE, dtype=torch.int8)
+    obs[0, 10 * CARD_FEATURES + 2] = 1
+    obs[1, 30 * CARD_FEATURES + 2] = 1
+    lp = actor(obs, torch.ones(2, NUM_ACTIONS, dtype=torch.bool))
+    assert (lp[0, :4] - lp[1, :4]).abs().max() > 1e-3

@@ -53,3 +53,5 @@ Thumbs.db
 runs/*/actor*.pt
 runs/*/state.pt
 rummy_v2/*/build/
+# Recorded planner games for rounds/warmstart.py
+runs/*/planner.npz

@@ -253,10 +253,7 @@ class RoundTable:
         if not self.mask()[act]:
             raise ValueError(f"illegal network action {act}")
         if act >= ACT_SET:
-            if act >= ACT_RUN:
-                self.runs.append(act - ACT_RUN)
-            else:
-                self.sets.append(act - ACT_SET)
+            self.pick(act)
             if len(self.runs) < self.rules.runs or len(self.sets) < self.rules.sets:
                 return
             self.apply(self._go_down())
@@ -270,6 +267,17 @@ class RoundTable:
             }
             self.apply(simple[act])
         self.lay_off_all()
+
+    def pick(self, act: int) -> None:
+        """Choose one meld of a go-down without laying anything yet."""
+        if act >= ACT_RUN:
+            self.runs.append(act - ACT_RUN)
+        else:
+            self.sets.append(act - ACT_SET)
+
+    def points_left(self) -> int:
+        """Points in hand once the melds picked so far are laid."""
+        return int(self._picked()[2] @ _POINTS)
 
     def _picked(self) -> tuple[list[list[int]], list[list[int]], np.ndarray]:
         """Card ids of the melds picked so far, and what is left in hand."""

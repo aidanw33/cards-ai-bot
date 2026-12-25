@@ -104,6 +104,7 @@ def main() -> None:
     ap.add_argument("--snapshot-minutes", type=float, default=30)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--start", help="run directory to copy networks from")
+    ap.add_argument("--critic-first", type=int, default=0, help="updates that leave the actor alone")
     ap.add_argument("--resume", action="store_true")
     args = ap.parse_args()
 
@@ -222,7 +223,9 @@ def main() -> None:
                 pg = -torch.min(ratio * a, ratio.clamp(1 - args.clip, 1 + args.clip) * a).mean()
                 ent = -(lp.exp() * lp.clamp_min(-50)).sum(-1).mean()
                 vloss = (v - b["ret"]).square().mean()
-                loss = pg + 0.5 * vloss - ent_coef * ent
+                loss = 0.5 * vloss
+                if update >= args.critic_first:
+                    loss = loss + pg - ent_coef * ent
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(params, 0.5)
