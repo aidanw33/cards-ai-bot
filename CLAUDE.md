@@ -26,11 +26,11 @@ Goal: train an AI agent to play **Speed Rummy**, a 6-player rummy variant the us
 | `arena.py` | Engine-level match runner (multi-core) for the expert and the `eval.py` baselines: `python -m rummy_v2.arena` |
 | `tune.py` | Cross-entropy tuning of the expert's `Weights` |
 | `fast/` | Self-play stack: `sim.cpp`/`sim.py` (batched C++ simulator, compiled on first use, checked against `engine.py` in `test_fast_sim.py`), `net.py` (rank-equivariant actor + privileged critic), `selfplay.py` (PPO trainer), `table.py`/`agent.py` (play a trained actor on the Python engine) |
-| `rounds/` | Self-play for the **full six-round match**: suit-aware simulator, network (`net.py`), trainer (`train.py`, rewards the change in win chance after each round) and `agent.py` to compare players. `test_rounds_sim.py` checks the simulator against `engine.py` |
+| `rounds/` | Self-play for the **full six-round match**: suit-aware simulator, network (`net.py`), trainer (`train.py`, rewards the change in win chance after each round), `warmstart.py` (copy the planner first) and `agent.py` to compare players. `test_rounds_sim.py` checks the simulator against `engine.py` |
 | `models/selfplay_v1.pt` | Strongest player so far. In the arena: `net:rummy_v2/models/selfplay_v1.pt` |
 | `policy.py` | `PolicyNet` (MLP with masked-logit policy head + value head) and `make_neural_policy()` adapter into the eval harness |
 | `train.py` | PPO trainer with BC warm-start, action mask, vs-fixed-opponent or self-play, GAE, eval-during-training, checkpointing to `runs/<name>/` |
-| `tests/` | pytest suites; **354 tests** currently |
+| `tests/` | pytest suites; **357 tests** currently |
 
 ## Design rules
 
@@ -72,7 +72,19 @@ Lessons learned:
 
 Gotcha: the deck draw can happen inside another player's `PassBuy`, so anything driving a network on `engine.py` must lay off before asking for a move (`agent.net_move` does).
 
+## Six-round self-play (2026-12-25)
+
+Short trials only; the long run waits for the house rules listed under "Assumptions to confirm" in `RULES.md`. All against five planners, where an even share of match wins is 16.7%:
+- From scratch, 39 min: 1.7% wins (60 matches). Most round 6 games never finished.
+- Copy of the planner, then 36 min of self-play: 20.0% ± 2.8% (200 matches), so about level with the planner.
+
+Lessons:
+- The take/buy decision needs the offered card's own vectors. With only averages over ranks and suits, a copy of the planner passed on 80% of the cards it would buy.
+- 90% agreement with a teacher can hide this, because most decisions are easy passes. `warmstart.py` prints agreement on takes and buys separately.
+
 ## Pending work (next sessions)
+
+- Confirm the house rules, then a long run: `python -m rummy_v2.rounds.warmstart --run start`, then `python -m rummy_v2.rounds.train --run long --start runs/start --critic-first 4 --lr 5e-4 --entropy 0.008 --hours N` (use the same `--width` for both).
 
 - Longer or wider self-play runs; progress was slowing but not clearly finished.
 - Look-ahead search with the network as the playout policy.
