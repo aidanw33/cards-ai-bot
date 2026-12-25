@@ -26,6 +26,8 @@ Phase machine (recap):
     POST_DRAW
       ├─ GoDown    ──> stay (player can lay off / discard)
       ├─ LayOff    ──> stay
+      │   (either ends the round if it empties the hand, which is only legal
+      │   when rules.must_discard_to_go_out is False)
       └─ Discard
           ├─ hand becomes empty ──> ROUND_OVER (scores populated)
           └─ otherwise          ──> AWAITING_DRAW (next player)
@@ -47,16 +49,18 @@ from rummy_v2.actions import (
     LayOff,
     PassBuy,
     is_legal,
+    run_start,
     set_rank,
 )
-from rummy_v2.cards import Card
+from rummy_v2.cards import Card, Rank
 from rummy_v2.state import (
-    MAX_BUYS_PER_ROUND,
+    ACE_LOW,
     NUM_PLAYERS,
     DownPile,
     GameState,
     Phase,
     PlayerState,
+    RoundRules,
 )
 
 
@@ -75,10 +79,10 @@ def apply_action(
             return _apply_buy(state, rng)
         case PassBuy():
             return _apply_pass_buy(state, rng)
-        case GoDown(set1=s1, set2=s2):
-            return _apply_go_down(state, s1, s2)
-        case LayOff(card=c, target_player=tp, pile_index=pi):
-            return _apply_lay_off(state, c, tp, pi)
+        case GoDown(melds=melds):
+            return _apply_go_down(state, melds)
+        case LayOff(card=c, target_player=tp, pile_index=pi, at_low_end=low):
+            return _apply_lay_off(state, c, tp, pi, low)
         case Discard(card=c):
             return _apply_discard(state, c)
 
@@ -153,7 +157,7 @@ def _apply_buy(state: GameState, rng: random.Random) -> GameState:
     )
 
     if (
-        new_buyer.buys_used >= MAX_BUYS_PER_ROUND
+        new_buyer.buys_used >= state.rules.max_buys
         or not new_state.discard_pile
     ):
         return _advance_cascade(new_state, rng, after=buyer_idx)
@@ -179,7 +183,7 @@ def _next_eligible_buyer(state: GameState, after: int) -> int | None:
     active = state.active_player
     cand = (after + 1) % NUM_PLAYERS
     while cand != active:
-        if state.players[cand].buys_used < MAX_BUYS_PER_ROUND:
+        if state.players[cand].buys_used < state.rules.max_buys:
             return cand
         cand = (cand + 1) % NUM_PLAYERS
     return None
@@ -206,29 +210,40 @@ def _take_from_deck(
 # --- POST_DRAW ----------------------------------------------------------------
 
 
-def _apply_go_down(
-    state: GameState,
-    set1: tuple[Card, Card, Card],
-    set2: tuple[Card, Card, Card],
-) -> GameState:
+def _apply_go_down(state: GameState, melds: tuple[tuple[Card, ...], ...]) -> GameState:
     actor_idx = state.active_player
     actor = state.players[actor_idx]
 
-    needed = Counter(set1) + Counter(set2)
+    needed = Counter(c for m in melds for c in m)
     new_hand = _multiset_subtract(actor.hand, needed)
 
-    pile1 = DownPile(rank=set_rank(set1), cards=set1)
-    pile2 = DownPile(rank=set_rank(set2), cards=set2)
-    new_actor = dataclasses.replace(
-        actor, hand=new_hand, down_piles=(pile1, pile2)
+    piles = tuple(
+        DownPile(rank=set_rank(m), cards=m)
+        if i < state.rules.sets
+        else _run_pile(m, state.rules)
+        for i, m in enumerate(melds)
     )
-    return dataclasses.replace(
-        state, players=_replace_player(state.players, actor_idx, new_actor)
+    new_actor = dataclasses.replace(actor, hand=new_hand, down_piles=piles)
+    return _end_if_out(
+        dataclasses.replace(
+            state, players=_replace_player(state.players, actor_idx, new_actor)
+        )
     )
+
+
+def _run_pile(cards: tuple[Card, ...], rules: RoundRules) -> DownPile:
+    low = run_start(cards, rules)
+    assert low is not None
+    suit = next(c.suit for c in cards if not c.is_wild)
+    return DownPile(rank=_rank_at(low), cards=cards, suit=suit, low=low)
+
+
+def _rank_at(position: int) -> Rank:
+    return Rank.ACE if position == ACE_LOW else Rank(position)
 
 
 def _apply_lay_off(
-    state: GameState, card: Card, target_player: int, pile_index: int
+    state: GameState, card: Card, target_player: int, pile_index: int, at_low_end: bool
 ) -> GameState:
     actor_idx = state.active_player
     actor = state.players[actor_idx]
@@ -240,9 +255,17 @@ def _apply_lay_off(
         existing_piles = list(state.players[target_player].down_piles)
 
     old_pile = existing_piles[pile_index]
-    existing_piles[pile_index] = DownPile(
-        rank=old_pile.rank, cards=old_pile.cards + (card,)
-    )
+    if at_low_end:
+        existing_piles[pile_index] = dataclasses.replace(
+            old_pile,
+            rank=_rank_at(old_pile.low - 1),
+            cards=(card,) + old_pile.cards,
+            low=old_pile.low - 1,
+        )
+    else:
+        existing_piles[pile_index] = dataclasses.replace(
+            old_pile, cards=old_pile.cards + (card,)
+        )
     new_piles = tuple(existing_piles)
 
     new_players = list(state.players)
@@ -257,7 +280,19 @@ def _apply_lay_off(
             target, down_piles=new_piles
         )
 
-    return dataclasses.replace(state, players=tuple(new_players))
+    return _end_if_out(dataclasses.replace(state, players=tuple(new_players)))
+
+
+def _end_if_out(state: GameState) -> GameState:
+    """End the round if the active player has no cards left."""
+    if state.players[state.active_player].hand:
+        return state
+    return dataclasses.replace(
+        state,
+        phase=Phase.ROUND_OVER,
+        round_winner=state.active_player,
+        round_scores=tuple(sum(c.point_value for c in p.hand) for p in state.players),
+    )
 
 
 def _apply_discard(state: GameState, card: Card) -> GameState:
@@ -269,17 +304,8 @@ def _apply_discard(state: GameState, card: Card) -> GameState:
     new_players = _replace_player(state.players, actor_idx, new_actor)
 
     if not new_hand:
-        scores = tuple(
-            0 if i == actor_idx else sum(c.point_value for c in p.hand)
-            for i, p in enumerate(new_players)
-        )
-        return dataclasses.replace(
-            state,
-            players=new_players,
-            discard_pile=new_discard,
-            phase=Phase.ROUND_OVER,
-            round_winner=actor_idx,
-            round_scores=scores,
+        return _end_if_out(
+            dataclasses.replace(state, players=new_players, discard_pile=new_discard)
         )
 
     next_active = (actor_idx + 1) % NUM_PLAYERS

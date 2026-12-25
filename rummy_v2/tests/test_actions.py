@@ -230,26 +230,26 @@ class TestGoDown:
     def test_legal_with_two_sets(self) -> None:
         hand = _kings_set() + _sevens_set() + (_c(Rank.JACK, Suit.CLUBS),)
         s = _state(phase=Phase.POST_DRAW, hand=hand)
-        action = GoDown(set1=_kings_set(), set2=_sevens_set())
+        action = GoDown(melds=(_kings_set(), _sevens_set()))
         assert is_legal(s, action)
 
     def test_illegal_if_already_down(self) -> None:
         hand = _kings_set() + _sevens_set()
         s = _state(phase=Phase.POST_DRAW, hand=hand, is_down=True)
-        action = GoDown(set1=_kings_set(), set2=_sevens_set())
+        action = GoDown(melds=(_kings_set(), _sevens_set()))
         assert not is_legal(s, action)
 
     def test_illegal_if_card_not_in_hand(self) -> None:
         # Hand has only one set worth of cards; can't form 6-card go-down.
         hand = _kings_set()
         s = _state(phase=Phase.POST_DRAW, hand=hand)
-        action = GoDown(set1=_kings_set(), set2=_sevens_set())
+        action = GoDown(melds=(_kings_set(), _sevens_set()))
         assert not is_legal(s, action)
 
     def test_illegal_in_wrong_phase(self) -> None:
         hand = _kings_set() + _sevens_set()
         s = _state(phase=Phase.AWAITING_DRAW, hand=hand)
-        action = GoDown(set1=_kings_set(), set2=_sevens_set())
+        action = GoDown(melds=(_kings_set(), _sevens_set()))
         assert not is_legal(s, action)
 
     def test_illegal_if_set_invalid(self) -> None:
@@ -261,7 +261,7 @@ class TestGoDown:
         )
         hand = bad_set + _sevens_set()
         s = _state(phase=Phase.POST_DRAW, hand=hand)
-        action = GoDown(set1=bad_set, set2=_sevens_set())
+        action = GoDown(melds=(bad_set, _sevens_set()))
         assert not is_legal(s, action)
 
 
@@ -433,7 +433,7 @@ class TestFindAnyGoDown:
         hand = _kings_set() + _sevens_set() + (Card(rank=Rank.JACK, suit=Suit.HEARTS),)
         result = find_any_go_down(hand)
         assert result is not None
-        assert is_valid_set(result.set1) and is_valid_set(result.set2)
+        assert all(is_valid_set(m) for m in result.melds)
 
     def test_finds_set_using_wilds(self) -> None:
         hand = (
@@ -446,7 +446,7 @@ class TestFindAnyGoDown:
         )
         result = find_any_go_down(hand)
         assert result is not None
-        assert is_valid_set(result.set1) and is_valid_set(result.set2)
+        assert all(is_valid_set(m) for m in result.melds)
 
     def test_returns_none_when_impossible(self) -> None:
         # All different ranks, no wilds.
@@ -475,4 +475,4 @@ class TestFindAnyGoDown:
         )
         result = find_any_go_down(hand)
         assert result is not None
-        assert is_valid_set(result.set1) and is_valid_set(result.set2)
+        assert all(is_valid_set(m) for m in result.melds)

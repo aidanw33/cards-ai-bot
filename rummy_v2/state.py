@@ -1,4 +1,4 @@
-"""Immutable game-state primitives for Speed Rummy round 1.
+"""Immutable game-state primitives for Speed Rummy.
 
 State is fully frozen and hashable. The engine derives new states from old
 ones; nothing here mutates. Conventions:
@@ -16,7 +16,7 @@ import random
 from dataclasses import dataclass
 from enum import Enum
 
-from rummy_v2.cards import Card, Rank, build_deck
+from rummy_v2.cards import Card, Rank, Suit, build_deck
 
 
 NUM_PLAYERS: int = 6
@@ -25,6 +25,55 @@ SETS_TO_GO_DOWN: int = 2
 SET_SIZE: int = 3
 MAX_BUYS_PER_ROUND: int = 3
 MAX_WILDS_PER_MELD: int = 2
+RUN_SIZE: int = 4
+
+# Positions along a run. An ace is 1 at the low end and 14 at the high end.
+ACE_LOW: int = 1
+ACE_HIGH: int = 14
+
+
+@dataclass(frozen=True, slots=True)
+class RoundRules:
+    """What changes from round to round. RULES.md §4 has the goals; the other
+    fields are house rules kept here so they are easy to change."""
+
+    number: int
+    sets: int
+    runs: int
+    hand_size: int = HAND_SIZE
+    max_buys: int = MAX_BUYS_PER_ROUND
+    ace_low: bool = True  # A-2-3-4 is a run
+    ace_high: bool = True  # J-Q-K-A is a run
+    # False lets a player go out by laying down their last card.
+    must_discard_to_go_out: bool = True
+
+    @property
+    def meld_sizes(self) -> tuple[int, ...]:
+        """Sizes of the melds needed to go down: sets first, then runs."""
+        return (SET_SIZE,) * self.sets + (RUN_SIZE,) * self.runs
+
+    @property
+    def positions(self) -> range:
+        """Positions a run may cover."""
+        first = ACE_LOW if self.ace_low else ACE_LOW + 1
+        return range(first, (ACE_HIGH if self.ace_high else ACE_HIGH - 1) + 1)
+
+
+ROUNDS: tuple[RoundRules, ...] = (
+    RoundRules(1, sets=2, runs=0),
+    RoundRules(2, sets=1, runs=1),
+    RoundRules(3, sets=0, runs=2),
+    RoundRules(4, sets=2, runs=1),
+    RoundRules(5, sets=1, runs=2),
+    RoundRules(6, sets=0, runs=3),
+)
+
+
+def run_positions(card: Card) -> tuple[int, ...]:
+    """Where a natural card can sit in a run."""
+    if card.rank is Rank.ACE:
+        return (ACE_LOW, ACE_HIGH)
+    return (card.rank.value,)
 
 
 class Phase(Enum):
@@ -54,10 +103,25 @@ class DownPile:
     `rank` is the rank wilds substitute for (every non-wild card in the pile
     must match it). `cards` records every card placed in order added; this lets
     us enforce the max-2-wilds rule and reconstruct play history.
+
+    A run has a `suit`. Its `cards` are in order from position `low` upwards
+    (each wild stands for the position it sits in) and `rank` is the rank at
+    `low`. Lay-offs extend either end.
     """
 
     rank: Rank
     cards: tuple[Card, ...]
+    suit: Suit | None = None
+    low: int = 0
+
+    @property
+    def is_run(self) -> bool:
+        return self.suit is not None
+
+    @property
+    def high(self) -> int:
+        """Position of a run's last card."""
+        return self.low + len(self.cards) - 1
 
     @property
     def num_wilds(self) -> int:
@@ -88,6 +152,7 @@ class GameState:
 
     round_winner: int | None = None
     round_scores: tuple[int, ...] | None = None
+    rules: RoundRules = ROUNDS[0]
 
     def __post_init__(self) -> None:
         if len(self.players) != NUM_PLAYERS:
@@ -112,8 +177,12 @@ class GameState:
         return self.phase is Phase.ROUND_OVER
 
 
-def initial_state(rng: random.Random, dealer: int = NUM_PLAYERS - 1) -> GameState:
-    """Deal a fresh round-1 state.
+def initial_state(
+    rng: random.Random,
+    dealer: int = NUM_PLAYERS - 1,
+    rules: RoundRules = ROUNDS[0],
+) -> GameState:
+    """Deal a fresh round (round 1 unless told otherwise).
 
     Player at (dealer + 1) % NUM_PLAYERS becomes the active player. Per RULES.md
     §3, the flipped starter card sits on the discard pile and is treated as if
@@ -127,9 +196,9 @@ def initial_state(rng: random.Random, dealer: int = NUM_PLAYERS - 1) -> GameStat
     rng.shuffle(deck)
 
     hands = tuple(
-        tuple(deck[i * HAND_SIZE : (i + 1) * HAND_SIZE]) for i in range(NUM_PLAYERS)
+        tuple(deck[i * rules.hand_size : (i + 1) * rules.hand_size]) for i in range(NUM_PLAYERS)
     )
-    after_deal = NUM_PLAYERS * HAND_SIZE
+    after_deal = NUM_PLAYERS * rules.hand_size
     discard_top = deck[after_deal]
     draw_pile = tuple(deck[after_deal + 1 :])
 
@@ -146,4 +215,5 @@ def initial_state(rng: random.Random, dealer: int = NUM_PLAYERS - 1) -> GameStat
         active_player=active,
         phase=Phase.AWAITING_DRAW,
         buy_offer_to=active,
+        rules=rules,
     )

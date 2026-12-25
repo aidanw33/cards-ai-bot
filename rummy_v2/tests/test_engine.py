@@ -310,7 +310,7 @@ class TestGoDown:
     def test_creates_two_down_piles(self) -> None:
         hand = _kings() + _sevens() + (_c(Rank.JACK),)
         s = _build(phase=Phase.POST_DRAW, actor_hand=hand)
-        s2 = apply_action(s, GoDown(set1=_kings(), set2=_sevens()), _rng())
+        s2 = apply_action(s, GoDown(melds=(_kings(), _sevens())), _rng())
         assert len(s2.players[0].down_piles) == 2
         assert s2.players[0].down_piles[0].rank is Rank.KING
         assert s2.players[0].down_piles[1].rank is Rank.SEVEN
@@ -318,13 +318,13 @@ class TestGoDown:
     def test_removes_six_cards_from_hand(self) -> None:
         hand = _kings() + _sevens() + (_c(Rank.JACK),)
         s = _build(phase=Phase.POST_DRAW, actor_hand=hand)
-        s2 = apply_action(s, GoDown(set1=_kings(), set2=_sevens()), _rng())
+        s2 = apply_action(s, GoDown(melds=(_kings(), _sevens())), _rng())
         assert s2.players[0].hand == (_c(Rank.JACK),)
 
     def test_phase_unchanged(self) -> None:
         hand = _kings() + _sevens() + (_c(Rank.JACK),)
         s = _build(phase=Phase.POST_DRAW, actor_hand=hand)
-        s2 = apply_action(s, GoDown(set1=_kings(), set2=_sevens()), _rng())
+        s2 = apply_action(s, GoDown(melds=(_kings(), _sevens())), _rng())
         assert s2.phase is Phase.POST_DRAW
 
     def test_set_using_wild(self) -> None:
@@ -333,7 +333,7 @@ class TestGoDown:
         s2_cards = _sevens()
         hand = s1 + s2_cards + (_c(Rank.JACK),)
         s = _build(phase=Phase.POST_DRAW, actor_hand=hand)
-        result = apply_action(s, GoDown(set1=s1, set2=s2_cards), _rng())
+        result = apply_action(s, GoDown(melds=(s1, s2_cards)), _rng())
         # The kings pile has rank=KING and 1 wild
         kings_pile = result.players[0].down_piles[0]
         assert kings_pile.rank is Rank.KING

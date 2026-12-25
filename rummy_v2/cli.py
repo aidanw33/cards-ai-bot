@@ -1,6 +1,6 @@
-"""Text-mode hot-seat driver for Speed Rummy round 1.
+"""Text-mode hot-seat driver for one round of Speed Rummy.
 
-Run as `python -m rummy_v2.cli` (optionally with `--seed N`). The CLI prints
+Run as `python -m rummy_v2.cli` (optionally with `--seed N --round 1..6`). The CLI prints
 the perspective of whichever player must act next and reads a numeric menu
 choice; for actions that need parameters (cards, target piles) it prompts.
 
@@ -22,14 +22,15 @@ from rummy_v2.actions import (
     GoDown,
     LayOff,
     PassBuy,
-    find_any_go_down,
+    go_down_options,
     is_legal,
-    is_valid_set,
+    pile_accepts,
 )
 from rummy_v2.cards import Card, Rank, Suit
 from rummy_v2.engine import apply_action
 from rummy_v2.state import (
     NUM_PLAYERS,
+    ROUNDS,
     DownPile,
     GameState,
     Phase,
@@ -91,7 +92,10 @@ def _card_sort_key(c: Card) -> tuple[int, str]:
 
 
 def _format_down_pile(pile: DownPile) -> str:
-    return f"[{pile.rank.name[0]}={' '.join(str(c) for c in pile.cards)}]"
+    cards = " ".join(str(c) for c in pile.cards)
+    if pile.suit is not None:
+        return f"[run {pile.suit.value}: {cards}]"
+    return f"[{pile.rank.name[0]}={cards}]"
 
 
 def _format_player_summary(state: GameState, idx: int, focus: bool) -> str:
@@ -185,7 +189,7 @@ def _prompt_buy_cascade(state: GameState) -> Action:
     print()
     p = state.players[state.buy_offer_to]
     print(
-        f"P{state.buy_offer_to} (buys used {p.buys_used}/3) - "
+        f"P{state.buy_offer_to} (buys used {p.buys_used}/{state.rules.max_buys}) - "
         f"top of discard: {state.top_discard}"
     )
     for i, (label, _) in enumerate(options, 1):
@@ -199,16 +203,12 @@ def _prompt_post_draw(state: GameState) -> Action:
     options: list[tuple[str, Action | str]] = []
 
     if not actor.is_down:
-        suggested = find_any_go_down(actor.hand)
+        suggested = next(go_down_options(actor.hand, state.rules), None)
         if suggested is not None:
-            options.append(
-                (
-                    f"Go down (auto: {' '.join(str(c) for c in suggested.set1)} "
-                    f"+ {' '.join(str(c) for c in suggested.set2)})",
-                    suggested,
-                )
-            )
-        options.append(("Go down (manual: pick 6 cards)", "MANUAL_GODOWN"))
+            text = " + ".join(" ".join(str(c) for c in m) for m in suggested.melds)
+            options.append((f"Go down (auto: {text})", suggested))
+        size = sum(state.rules.meld_sizes)
+        options.append((f"Go down (manual: pick {size} cards)", "MANUAL_GODOWN"))
 
     if actor.is_down:
         options.append(("Lay off a card on a down pile", "LAYOFF"))
@@ -233,33 +233,33 @@ def _prompt_post_draw(state: GameState) -> Action:
 
 
 def _prompt_manual_godown(state: GameState) -> Action:
-    actor = state.players[state.active_player]
+    rules = state.rules
     while True:
-        print("Enter set 1 - three cards from your hand, space-separated:")
-        s1 = _read_three_cards(actor.hand)
-        print("Enter set 2:")
-        # Remove set 1's cards from the available pool when validating set 2.
-        remaining = list(actor.hand)
-        for c in s1:
-            remaining.remove(c)
-        s2 = _read_three_cards(tuple(remaining))
-        if not is_valid_set(s1):
-            print("  set 1 isn't a valid meld; try again")
-            continue
-        if not is_valid_set(s2):
-            print("  set 2 isn't a valid meld; try again")
-            continue
-        return GoDown(set1=s1, set2=s2)
+        remaining = list(state.players[state.active_player].hand)
+        melds: list[tuple[Card, ...]] = []
+        for i, size in enumerate(rules.meld_sizes):
+            is_run = i >= rules.sets
+            print(
+                f"Enter run {i - rules.sets + 1}, four cards low to high:"
+                if is_run
+                else f"Enter set {i + 1}, three cards:"
+            )
+            meld = _read_cards(tuple(remaining), size)
+            for c in meld:
+                remaining.remove(c)
+            melds.append(meld)
+        action = GoDown(melds=tuple(melds))
+        if is_legal(state, action):
+            return action
+        print("  those melds aren't a legal way to go down; try again")
 
 
-def _read_three_cards(
-    available: tuple[Card, ...],
-) -> tuple[Card, Card, Card]:
+def _read_cards(available: tuple[Card, ...], size: int) -> tuple[Card, ...]:
     while True:
         raw = input("  cards (e.g. 'KH KS JK') > ").strip()
         parts = raw.split()
-        if len(parts) != 3:
-            print("  need exactly three cards")
+        if len(parts) != size:
+            print(f"  need exactly {size} cards")
             continue
         parsed: list[Card] = []
         bad = False
@@ -272,7 +272,7 @@ def _read_three_cards(
             parsed.append(card)
         if bad:
             continue
-        # Verify all three are present in `available` (multiset check).
+        # Verify all are present in `available` (multiset check).
         avail = list(available)
         ok = True
         for c in parsed:
@@ -284,7 +284,7 @@ def _read_three_cards(
                 break
         if not ok:
             continue
-        return (parsed[0], parsed[1], parsed[2])
+        return tuple(parsed)
 
 
 def _prompt_layoff(state: GameState) -> Action:
@@ -298,10 +298,17 @@ def _prompt_layoff(state: GameState) -> Action:
     for i, (tp, pi, pile) in enumerate(targets, 1):
         print(f"  [{i}] P{tp} pile #{pi}: {_format_down_pile(pile)}")
     pile_choice = _read_choice("Choose target pile", len(targets))
-    tp, pi, _pile = targets[pile_choice - 1]
+    tp, pi, pile = targets[pile_choice - 1]
 
     card = _read_card_from(actor.hand, "Card to lay off")
-    return LayOff(card=card, target_player=tp, pile_index=pi)
+    at_low_end = False
+    if pile.is_run:
+        ends = [low for low in (True, False) if pile_accepts(pile, card, low, state.rules)]
+        if len(ends) == 2:
+            at_low_end = _read_choice("Which end? 1 = low, 2 = high", 2) == 1
+        elif ends:
+            at_low_end = ends[0]
+    return LayOff(card=card, target_player=tp, pile_index=pi, at_low_end=at_low_end)
 
 
 def _prompt_discard(state: GameState) -> Action:
@@ -313,9 +320,9 @@ def _prompt_discard(state: GameState) -> Action:
 # --- Main loop ----------------------------------------------------------------
 
 
-def play(seed: int) -> None:
+def play(seed: int, round_number: int = 1) -> None:
     rng = random.Random(seed)
-    state = initial_state(rng)
+    state = initial_state(rng, rules=ROUNDS[round_number - 1])
 
     while state.phase is not Phase.ROUND_OVER:
         viewer = state.active_player
@@ -350,8 +357,9 @@ def play(seed: int) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Speed Rummy hot-seat CLI")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--round", type=int, default=1, choices=range(1, 7))
     args = parser.parse_args()
-    play(args.seed)
+    play(args.seed, args.round)
 
 
 if __name__ == "__main__":
